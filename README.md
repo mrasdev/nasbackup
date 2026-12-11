@@ -6,6 +6,14 @@ A small Linux host (in my setup a Debian LXC container on Proxmox) wakes the bac
 
 Written for two Synology NAS, but anything that exports NFS shares and can run a scheduled shell script should work.
 
+## Quick start
+
+```bash
+git clone https://github.com/mrasdev/nasbackup.git /opt/nasbackup && cd /opt/nasbackup && cp config.example config && ${EDITOR:-nano} config
+```
+
+Then adjust `/etc/rsnapshot.conf` and add a cron job, see [Installation](#installation).
+
 ## How it works
 
 `nasbackup` runs these steps:
