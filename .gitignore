@@ -1,0 +1,4 @@
+config
+rsnapshot.conf
+*.bak*
+@eaDir/

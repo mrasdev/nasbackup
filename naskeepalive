@@ -1,0 +1,21 @@
+#!/bin/bash
+# Set the keepalive flag: nasbackup will not set the shutdown flag
+
+# shellcheck source=common
+source "$(dirname "$(readlink -f "$0")")/common" || { echo "ERROR: common not found"; exit 1; }
+trap unmount_target EXIT
+
+function set_keepalive_flag ()
+{
+	if [ ! -f "$keepaliveFlag" ]; then
+		infomsg "Set keepalive flag"
+		touch "$keepaliveFlag" || errormsg "touch $keepaliveFlag" $?
+	fi
+}
+
+
+# main
+
+mount_target
+set_keepalive_flag
+unmount_target

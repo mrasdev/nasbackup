@@ -1,0 +1,49 @@
+#################################################
+# rsnapshot.conf example for nasbackup
+# Fields MUST be separated by tabs, not spaces.
+# Copy to /etc/rsnapshot.conf and test with:
+#   rsnapshot -c /etc/rsnapshot.conf configtest
+#################################################
+
+config_version	1.2
+
+# Target share as mounted by nasbackup (/mnt/<targetHost>/<targetShare>)
+snapshot_root	/mnt/backupnas/backup
+# Do not write to the local disk if the target share is not mounted
+no_create_root	1
+
+cmd_cp		/bin/cp
+cmd_rm		/bin/rm
+cmd_rsync	/usr/bin/rsync
+cmd_logger	/usr/bin/logger
+
+# Retention; nasbackup runs monthly, weekly and daily on the configured days
+retain	daily	7
+retain	weekly	4
+retain	monthly	2
+
+verbose		2
+loglevel	3
+# Same file as "logfile" in config, nasbackup mails it
+logfile	/var/log/rsnapshot.log
+lockfile	/var/run/rsnapshot.pid
+
+# Synology: recycle bins, index/thumbnail data, temp and Drive folders
+exclude	#recycle/
+exclude	@eaDir/
+exclude	@tmp/
+exclude	.SynologyWorkingDirectory/
+# macOS and Windows metadata
+exclude	.DS_Store
+exclude	._*
+exclude	.Spotlight-V100/
+exclude	.fseventsd/
+exclude	.TemporaryItems/
+exclude	Thumbs.db
+exclude	desktop.ini
+# Incomplete downloads
+exclude	*.part
+exclude	*.crdownload
+
+# Source shares as mounted by nasbackup (/mnt/<sourceHost>/<share>)
+backup	/mnt/sourcenas	sourcenas/

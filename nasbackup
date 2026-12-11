@@ -1,0 +1,217 @@
+#!/bin/bash
+# Back up the source NAS to the target NAS with rsnapshot and send the log by mail
+
+# shellcheck source=common
+source "$(dirname "$(readlink -f "$0")")/common" || { echo "ERROR: common not found"; exit 1; }
+
+email_infomsg=""
+email_logmsg=""
+email_errormsg=""
+mounted=()     # directories mounted by this script
+mailfile=""
+
+function infomsg ()  # message
+{
+	timestamp=$(date '+%d.%m.%Y %H:%M:%S')
+	email_infomsg+="$timestamp $1\n"
+	echo "> $1"
+}
+
+function logmsg ()  # message
+{
+	timestamp=$(date '+%d.%m.%Y %H:%M:%S')
+	email_logmsg+="$timestamp $1\n"
+	echo "$1"
+}
+
+function runcmd ()  # commandline to execute, skiperrorcheck
+{
+	logmsg "$1"
+	output=$($1)
+	exitcode=$?
+	if [[ "$2" = "skiperrorcheck" ]] ; then
+		logmsg "Skip errorcheck"
+	else
+		if [ $exitcode -ne 0 ] ; then
+			errormsg "$1" $exitcode
+		fi
+	fi
+	if [[ -n "${output}" ]] ; then
+		email_logmsg+="$output\n"
+	fi
+	return $exitcode
+}
+
+function errormsg ()  # message, exitcode
+{
+	timestamp=$(date '+%d.%m.%Y %H:%M:%S')
+	if [[ -z "${2}" ]] ; then
+		email_errormsg+="$timestamp ERROR: $1\n"
+	else
+		email_errormsg+="$timestamp ERROR: $1, exitcode: $2\n"
+	fi
+	echo "$1"
+}
+
+# On exit (also on abort) unmount shares that are still mounted
+# shellcheck disable=SC2329
+function on_exit ()
+{
+	local i
+	for (( i=${#mounted[@]}-1 ; i>=0 ; i-- )) ; do
+		umount "${mounted[$i]}/"
+	done
+	if [[ -n "$mailfile" ]] ; then
+		rm -f "$mailfile"
+	fi
+}
+trap on_exit EXIT
+
+function send_email ()
+{
+	if [[ -z "${email_errormsg}" ]] ; then
+		subject="$(basename "$0") OK"
+	else
+		subject="$(basename "$0") ERROR"
+	fi
+	date_end=$(date '+%d.%m.%Y %H:%M:%S')
+	mailfile=$(mktemp)
+	echo -e "$date_start ### START ###\n$email_infomsg $date_end #### END ###\n" >> "$mailfile"
+	if [[ -n "${email_errormsg}" ]] ; then
+		echo -e "ERRORS:\n\n$email_errormsg" >> "$mailfile"
+	fi
+	if [[ -n "${email_logmsg}" ]] ; then
+		echo -e "DETAILS:\n\n$email_logmsg" >> "$mailfile"
+	fi
+	if [ -f "$logfile" ] ; then
+		echo -e "LOGFILE:\n\n$(cat "$logfile")" >> "$mailfile"
+	fi
+	mail -s "$subject" "$emailAddress" < "$mailfile"
+	exit 0
+}
+
+function is_mounted_by_us ()  # directory
+{
+	local dir
+	for dir in "${mounted[@]}" ; do
+		if [[ "$dir" == "$1" ]] ; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+function error_check ()
+{
+	if [[ -n "${email_errormsg}" ]] ; then
+		if is_mounted_by_us "$targetMount" ; then
+			set_shutdown_flag
+		fi
+		unmount_all_shares
+		send_email
+	fi
+}
+
+function mount_share ()  # host ip, host name, share name
+{
+	local dir="/mnt/$2/$3"
+	if mountpoint -q "$dir" ; then
+		infomsg "$dir already mounted, ok"
+		return 0
+	fi
+	runcmd "mount $1:$nfsPrefix/$3 $dir/" && mounted+=("$dir")
+}
+
+function mount_all_shares ()
+{
+	infomsg "Mounting shares"
+	local share
+	for share in "${sourceShares[@]}" ; do
+		mount_share "$sourceIP" "$sourceHost" "$share"
+	done
+	mount_share "$targetIP" "$targetHost" "$targetShare"
+}
+
+function unmount_all_shares ()
+{
+	if [ ${#mounted[@]} -eq 0 ] ; then
+		return 0
+	fi
+	infomsg "Unmounting shares"
+	local i
+	for (( i=${#mounted[@]}-1 ; i>=0 ; i-- )) ; do
+		runcmd "umount ${mounted[$i]}/"
+	done
+	mounted=()
+}
+
+function set_lock ()
+{
+	exec 9>"$lockfile"
+	if ! flock -n 9 ; then
+		errormsg "Another instance is running ($lockfile), script will terminate"
+	fi
+}
+
+function clear_shutdown_flag ()
+{
+	if [ -f "$shutdownFlag" ]; then
+		infomsg "Clear shutdown flag"
+		runcmd "rm $shutdownFlag"
+	fi
+}
+
+function set_shutdown_flag ()
+{
+	if [ ! -f "$keepaliveFlag" ]; then
+		infomsg "Set shutdown flag"
+		runcmd "touch $shutdownFlag"
+	fi
+}
+
+function clear_logfile ()
+{
+	if [ -f "$logfile" ] ; then
+		runcmd "rm $logfile"
+	fi
+}
+
+function cleanup ()
+{
+	if [[ -z "$cleanupDir" ]] ; then
+		return 0
+	fi
+	infomsg "Removing files older than $cleanupDays days in $cleanupDir"
+	runcmd "find $cleanupDir -mindepth 2 -mtime +$cleanupDays -type f -exec rm -v {} +"
+}
+
+function backup ()
+{
+	if [ "$(date +%d)" -eq "${DAYOFMONTH}" ] ; then
+		infomsg "Run monthly backup"
+		runcmd "rsnapshot monthly"
+	fi
+	if [ "$(date +%u)" -eq "${DAYOFWEEK}" ] ; then
+		infomsg "Run weekly backup"
+		runcmd "rsnapshot weekly"
+	fi
+	infomsg "Run daily backup"
+	runcmd "rsnapshot daily"
+}
+
+
+# main
+date_start=$(date '+%d.%m.%Y %H:%M:%S')
+set_lock
+error_check
+clear_logfile
+wake_up_target
+error_check
+mount_all_shares
+error_check
+clear_shutdown_flag
+cleanup
+backup
+set_shutdown_flag
+unmount_all_shares
+send_email

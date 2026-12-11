@@ -1,0 +1,81 @@
+#!/bin/bash
+# shellcheck disable=SC2034,SC2317
+# Shared settings and functions for nasbackup, naswakeup, naskeepalive, nasshutdown.
+# Sourced by the scripts, do not run directly.
+
+scriptDir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# shellcheck source=config.example
+source "$scriptDir/config" || { echo "ERROR: $scriptDir/config not found, copy config.example to config"; exit 1; }
+
+# Derived settings
+targetMount=/mnt/$targetHost/$targetShare
+shutdownFlag=$targetMount/shutdown.now
+keepaliveFlag=$targetMount/keepalive
+
+weMounted=0
+
+# Simple output for the helper scripts; nasbackup overrides infomsg and errormsg
+function infomsg ()  # message
+{
+	echo "$1"
+}
+
+function errormsg ()  # message, exitcode
+{
+	if [[ -z "${2}" ]] ; then
+		echo "ERROR: $1"
+	else
+		echo "ERROR: $1, exitcode: $2"
+	fi
+	exit 1
+}
+
+# Target reachable: ping and NFS port 2049 open
+function target_reachable ()
+{
+	ping -c 1 -W 2 -q "$targetIP" &>/dev/null || return 1
+	timeout 2 bash -c "</dev/tcp/$targetIP/2049" &>/dev/null
+}
+
+function wake_up_target ()
+{
+	if target_reachable ; then
+		infomsg "Target is online"
+		return 0
+	fi
+	infomsg "Target not reachable, waking up..."
+	wakeonlan "$targetMAC" >/dev/null || { errormsg "wakeonlan $targetMAC" $? ; return 1 ; }
+	local waited=0
+	while ! target_reachable ; do
+		if [ "$waited" -ge "$boottime" ] ; then
+			errormsg "Target unreachable after $boottime seconds"
+			return 1
+		fi
+		sleep "$pollinterval"
+		waited=$((waited + pollinterval))
+	done
+	infomsg "Target is online after $waited seconds"
+}
+
+# Mount the target share (helper scripts)
+function mount_target ()
+{
+	if mountpoint -q "$targetMount" ; then
+		infomsg "$targetMount already mounted, ok"
+		return 0
+	fi
+	infomsg "Mounting share"
+	mount "$targetIP:$nfsPrefix/$targetShare" "$targetMount/" || errormsg "mount $targetIP:$nfsPrefix/$targetShare $targetMount/" $?
+	weMounted=1
+}
+
+# Unmount only what mount_target mounted; also used as EXIT trap
+function unmount_target ()
+{
+	if [ $weMounted -ne 1 ] ; then
+		return 0
+	fi
+	weMounted=0
+	infomsg "Unmounting share"
+	umount "$targetMount/" || errormsg "umount $targetMount/" $?
+}

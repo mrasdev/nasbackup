@@ -1,0 +1,34 @@
+#!/bin/bash
+# shellcheck disable=SC2034
+# nasbackup configuration
+# Copy to "config" in the same directory and adjust. "config" is not tracked by git.
+
+# Source NAS (data to back up)
+sourceIP=192.0.2.11
+sourceHost=sourcenas
+sourceShares=(backup homes media)
+
+# Target NAS (backup destination)
+targetIP=192.0.2.12
+targetMAC=00:00:00:00:00:00
+targetHost=backupnas
+targetShare=backup
+
+# NFS export path prefix on both NAS (Synology: /volume1)
+nfsPrefix=/volume1
+
+# Wake-on-LAN: maximum wait for the target to come up, and poll interval (seconds)
+boottime=120
+pollinterval=5
+
+# nasbackup
+lockfile=/var/lock/nasbackup
+logfile=/var/log/rsnapshot.log
+emailAddress="you@example.com"
+DAYOFMONTH=01      # two-digit day of month for rsnapshot monthly
+DAYOFWEEK=7        # day of week (Monday == 1) for rsnapshot weekly
+
+# Optional cleanup before the backup: delete files older than cleanupDays
+# in subdirectories of cleanupDir. Empty cleanupDir disables the cleanup.
+cleanupDir=""
+cleanupDays=30
