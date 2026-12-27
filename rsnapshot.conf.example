@@ -44,6 +44,7 @@ exclude	desktop.ini
 # Incomplete downloads
 exclude	*.part
 exclude	*.crdownload
+exclude	.rsync-partial/
 
 # Source shares as mounted by nasbackup (/mnt/<sourceHost>/<share>)
 backup	/mnt/sourcenas	sourcenas/
